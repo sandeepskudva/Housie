@@ -1,0 +1,753 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Housie caller</title>
+<meta name="claude:search" content="A virtual housie (bingo, tambola) number caller. A 1 to 99 board on the left lights up every number that has been called. Pulling the lever on the machine on the right draws a random number that has not been called yet and can read it aloud. Dark blue, red and gold casino look with a lottery ball machine. Also known as a bingo number generator.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;800&family=Rubik:wght@600;700&display=swap">
+<style>
+/* Layout: two framed panels side by side (board 1.6fr, machine 1fr); stacked on phones.
+   Look: a deliberate single dark theme, navy damask ground, red lacquer and gold trim. */
+:root {
+  --navy-900: #081746;
+  --navy-700: #0f2a69;
+  --navy-500: #1b4a9b;
+  --red-700: #7a0e18;
+  --red-500: #b3202a;
+  --red-400: #dc3b3b;
+  --gold-300: #f7df8f;
+  --gold-500: #d9a73a;
+  --gold-700: #8f5f17;
+  --cream: #f8f0d8;
+  --cream-edge: #d8c68f;
+  --ink: #2a1608;
+  --brown: #6b3410;
+  --font-display: "Cinzel", Georgia, "Times New Roman", serif;
+  --font-num: "Rubik", "Arial Rounded MT Bold", system-ui, -apple-system, "Segoe UI", sans-serif;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  min-height: 100%;
+  padding-block: 36px 40px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  background-color: var(--navy-900);
+  background-image:
+    radial-gradient(ellipse at 50% 0%, rgba(40, 90, 190, .55), transparent 60%),
+    radial-gradient(circle at 25% 25%, rgba(255, 255, 255, .07) 0 2px, transparent 3px),
+    radial-gradient(circle at 75% 75%, rgba(255, 255, 255, .05) 0 2px, transparent 3px),
+    repeating-linear-gradient(45deg, rgba(255, 255, 255, .025) 0 2px, transparent 2px 26px),
+    repeating-linear-gradient(-45deg, rgba(255, 255, 255, .02) 0 2px, transparent 2px 26px);
+  background-size: auto, 56px 56px, 56px 56px, auto, auto;
+  color: var(--cream);
+  font-family: var(--font-num);
+  overflow-x: hidden;
+}
+.confetti { position: fixed; inset: 0; pointer-events: none; z-index: 0; overflow: hidden; }
+.confetti i {
+  position: absolute; width: 9px; height: 20px; border-radius: 2px;
+  background: linear-gradient(135deg, var(--gold-300), var(--gold-500) 60%, var(--gold-700));
+  opacity: .6;
+}
+.stage {
+  position: relative; z-index: 1;
+  max-width: 1240px; margin: 0 auto; padding-top: 26px;
+  display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  gap: clamp(28px, 3.4vw, 44px); align-items: start;
+}
+@media (max-width: 860px) { .stage { grid-template-columns: minmax(0, 1fr); } }
+
+.panel {
+  position: relative; border-radius: 16px;
+  padding: clamp(40px, 5vw, 58px) clamp(12px, 2vw, 24px) clamp(14px, 2vw, 24px);
+  min-width: 0;
+}
+.board-panel {
+  background: linear-gradient(180deg, #901320, #6a0b14);
+  border: 3px solid var(--gold-500);
+  box-shadow: inset 0 0 0 4px var(--red-700), inset 0 0 0 6px var(--gold-300), 0 16px 44px rgba(0, 0, 0, .55);
+}
+.draw-panel {
+  background: radial-gradient(circle at 50% 28%, #1f4fa3 0, #112c6e 55%, #0a1c52 100%);
+  border: 2px solid var(--gold-500);
+  box-shadow: inset 0 0 0 7px #0c2260, inset 0 0 0 8px rgba(247, 223, 143, .55), 0 16px 44px rgba(0, 0, 0, .55);
+  display: flex; flex-direction: column; align-items: center; gap: 14px;
+}
+.banner {
+  position: absolute; left: 50%; top: 0; transform: translate(-50%, -50%);
+  margin: 0; padding: .4em 2.2em; white-space: nowrap;
+  font: 800 clamp(20px, 3vw, 34px)/1 var(--font-display); letter-spacing: .06em;
+  color: var(--gold-300); text-shadow: 0 2px 0 rgba(60, 0, 6, .7);
+  background: linear-gradient(#bd2430, #7a0e18);
+  border: 2px solid var(--gold-300); border-radius: 6px;
+  box-shadow: 0 0 0 3px var(--red-700), 0 0 0 5px var(--gold-500), 0 8px 16px rgba(0, 0, 0, .5);
+  z-index: 2;
+}
+.corner { position: absolute; width: 44px; height: 44px; pointer-events: none; z-index: 1; }
+.corner.tl { top: 6px; left: 6px; }
+.corner.tr { top: 6px; right: 6px; transform: scaleX(-1); }
+.corner.bl { bottom: 6px; left: 6px; transform: scaleY(-1); }
+.corner.br { bottom: 6px; right: 6px; transform: scale(-1, -1); }
+
+/* Board */
+.board {
+  display: grid; grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: clamp(4px, .9vw, 10px);
+  padding: clamp(8px, 1.6vw, 18px);
+  background: linear-gradient(180deg, #14337a, #0d2260);
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 2px var(--gold-700), inset 0 8px 24px rgba(0, 0, 0, .35);
+}
+.cell {
+  aspect-ratio: 1 / .88; display: grid; place-items: center; border-radius: 8px;
+  background: linear-gradient(#fffaf0, #efe2bd);
+  border: 1px solid var(--cream-edge);
+  box-shadow: 0 2px 0 #b29c5e, inset 0 1px 0 #fff;
+  color: var(--ink);
+  font: 700 clamp(12px, 2.4vw, 26px)/1 var(--font-num);
+  font-variant-numeric: tabular-nums;
+}
+.cell span { display: grid; place-items: center; }
+.cell.called {
+  background: transparent; border-color: transparent; box-shadow: none;
+}
+.cell.called span {
+  width: 88%; aspect-ratio: 1; border-radius: 50%;
+  background: radial-gradient(circle at 35% 28%, #ef5a52, #b3202a 55%, #7a0e18);
+  color: var(--gold-300);
+  box-shadow: 0 0 0 2px var(--gold-500), 0 0 0 3px #5a0810, 0 3px 6px rgba(0, 0, 0, .5);
+  animation: settle .5s cubic-bezier(.2, 1.5, .4, 1);
+}
+.cell.latest span { animation: settle .5s cubic-bezier(.2, 1.5, .4, 1), glow 1.6s ease-in-out .5s infinite; }
+.cell.star {
+  background: linear-gradient(#fff3c0, #e8c35a); border-color: var(--gold-500);
+}
+.cell.star svg { width: 62%; height: 62%; fill: #d4a017; stroke: #8f5f17; stroke-width: 1; filter: drop-shadow(0 0 4px rgba(255, 220, 120, .9)); }
+@keyframes settle { 0% { transform: scale(.3); } 100% { transform: scale(1); } }
+@keyframes glow {
+  0%, 100% { box-shadow: 0 0 0 2px var(--gold-500), 0 0 0 3px #5a0810, 0 0 6px 2px rgba(255, 215, 110, .5); }
+  50% { box-shadow: 0 0 0 2px var(--gold-300), 0 0 0 3px #5a0810, 0 0 16px 6px rgba(255, 215, 110, .95); }
+}
+
+/* Machine */
+.machine-wrap { width: 100%; max-width: 520px; filter: drop-shadow(0 14px 18px rgba(0, 0, 0, .45)); }
+.machine { display: block; width: 100%; height: auto; overflow: visible; }
+.lever { transform-origin: 322px 215px; transition: transform .38s cubic-bezier(.3, 1.3, .5, 1); cursor: pointer; }
+.lever.pulled { transform: rotate(52deg); }
+.lever.disabled { cursor: not-allowed; filter: saturate(.4) brightness(.8); }
+.lever:focus { outline: none; }
+.lever:focus-visible .knob { stroke: #fff; stroke-width: 3; }
+.ball-text { font: 700 76px/1 var(--font-num); fill: var(--brown); text-anchor: middle; font-variant-numeric: tabular-nums; }
+.ball-text.pop { animation: pop .6s cubic-bezier(.2, 1.6, .4, 1); transform-origin: 180px 208px; }
+@keyframes pop { 0% { transform: scale(.5); opacity: .4; } 100% { transform: scale(1); opacity: 1; } }
+.bulb { fill: #ffe7a0; filter: drop-shadow(0 0 3px #ffd36a); }
+.bulb:nth-child(odd) { animation: blink 1.6s ease-in-out infinite; }
+.bulb:nth-child(even) { animation: blink 1.6s ease-in-out .8s infinite; }
+.machine.spinning .bulb { animation-duration: .25s !important; }
+.machine.spinning .body-group { animation: shake .12s linear infinite; }
+@keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
+@keyframes shake { 0% { transform: translateX(-1.5px); } 50% { transform: translateX(1.5px); } 100% { transform: translateX(-1.5px); } }
+
+.status {
+  margin: 0; font: 700 clamp(15px, 2vw, 18px)/1.3 var(--font-display); letter-spacing: .04em;
+  color: var(--gold-300); text-align: center; text-transform: uppercase;
+}
+.recent-label { margin: 0; font: 600 12px/1 var(--font-num); letter-spacing: .14em; text-transform: uppercase; color: rgba(248, 240, 216, .75); }
+.recent { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; min-height: 40px; width: 100%; }
+.recent .chip {
+  width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center;
+  background: radial-gradient(circle at 35% 28%, #ef5a52, #b3202a 55%, #7a0e18);
+  color: var(--gold-300); font: 700 16px/1 var(--font-num); font-variant-numeric: tabular-nums;
+  box-shadow: 0 0 0 2px var(--gold-500), 0 2px 5px rgba(0, 0, 0, .5);
+}
+.recent .empty { margin: 0; align-self: center; font-size: 14px; color: rgba(248, 240, 216, .7); }
+
+.controls { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; width: 100%; }
+.btn {
+  font: 700 15px/1 var(--font-num); letter-spacing: .03em; cursor: pointer;
+  padding: 12px 18px; border-radius: 10px; min-height: 44px;
+  color: #4a0a10; background: linear-gradient(#fbe9a0, #d9a73a); border: 2px solid var(--gold-700);
+  box-shadow: 0 3px 0 var(--gold-700), 0 6px 10px rgba(0, 0, 0, .35);
+}
+.btn:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 1px 0 var(--gold-700); }
+.btn:disabled { opacity: .55; cursor: not-allowed; }
+.btn.ghost { color: var(--gold-300); background: rgba(8, 23, 70, .55); border-color: var(--gold-500); box-shadow: none; }
+.btn.armed { color: #fff; background: var(--red-500); border-color: var(--gold-300); }
+.btn:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.btn.primary { flex: 1 1 100%; font-size: 17px; padding: 14px 20px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+[hidden] { display: none !important; }
+.note { margin: 0; font-size: 13px; line-height: 1.4; text-align: center; color: var(--gold-300); max-width: 34ch; }
+.ball-text.beat { animation: beat .22s ease-out; transform-origin: 180px 208px; }
+@keyframes beat { 0% { transform: scale(1.12); } 100% { transform: scale(1); } }
+.machine.slowing .bulb { animation-duration: .7s !important; }
+
+@media (max-width: 480px) {
+  .banner { padding: .4em 1.4em; }
+  .corner { width: 32px; height: 32px; }
+  .ball-text { font-size: 76px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+</style>
+</head>
+<body>
+
+<div class="confetti" id="confetti" aria-hidden="true"></div>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="flourish" viewBox="0 0 48 48">
+    <path d="M3 45 V20 Q3 3 20 3 H45" fill="none" stroke="#d9a73a" stroke-width="3" stroke-linecap="round"/>
+    <path d="M9 39 V24 Q9 9 24 9 H39" fill="none" stroke="#f7df8f" stroke-width="1.5" stroke-linecap="round"/>
+    <path d="M15 15 q9 0 9 9 q0 7 -7 7" fill="none" stroke="#d9a73a" stroke-width="2" stroke-linecap="round"/>
+    <circle cx="4" cy="4" r="3" fill="#f7df8f"/>
+  </symbol>
+</svg>
+
+<main class="stage">
+  <section class="panel board-panel" aria-labelledby="boardTitle">
+    <h2 class="banner" id="boardTitle">BINGO</h2>
+    <div class="board" id="board" role="list" aria-label="Numbers 1 to 99"></div>
+  </section>
+
+  <section class="panel draw-panel" aria-labelledby="drawTitle">
+    <h2 class="banner" id="drawTitle">NEXT NUMBER</h2>
+
+    <div class="machine-wrap">
+      <svg id="machine" class="machine" viewBox="0 0 480 400" role="img" aria-label="Number machine with a lever">
+        <defs>
+          <linearGradient id="gGold" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#fbe9a0"/><stop offset=".45" stop-color="#d9a73a"/><stop offset="1" stop-color="#8f5f17"/>
+          </linearGradient>
+          <linearGradient id="gRed" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0" stop-color="#8a111a"/><stop offset=".35" stop-color="#d03030"/><stop offset=".7" stop-color="#a5161f"/><stop offset="1" stop-color="#6a0a12"/>
+          </linearGradient>
+          <radialGradient id="gBall" cx=".4" cy=".35" r=".75">
+            <stop offset="0" stop-color="#fffef8"/><stop offset=".7" stop-color="#f3e8c9"/><stop offset="1" stop-color="#d8c58f"/>
+          </radialGradient>
+          <radialGradient id="gKnob" cx=".35" cy=".3" r=".8">
+            <stop offset="0" stop-color="#ff7a68"/><stop offset=".6" stop-color="#b3202a"/><stop offset="1" stop-color="#6a0a12"/>
+          </radialGradient>
+        </defs>
+
+        <ellipse cx="190" cy="380" rx="200" ry="13" fill="#000" opacity=".35"/>
+        <rect x="14" y="352" width="332" height="24" rx="8" fill="url(#gGold)" stroke="#8f5f17" stroke-width="2"/>
+        <rect x="34" y="330" width="292" height="26" rx="6" fill="url(#gGold)" stroke="#8f5f17" stroke-width="2"/>
+
+        <g class="body-group">
+          <path d="M52 334 V150 Q52 62 132 62 H228 Q308 62 308 150 V334 Z" fill="url(#gRed)" stroke="url(#gGold)" stroke-width="10" stroke-linejoin="round"/>
+          <path d="M110 104 C125 84 150 84 165 98 C172 104 178 100 180 92 C182 100 188 104 195 98 C210 84 235 84 250 104" fill="none" stroke="#e9c25a" stroke-width="3" stroke-linecap="round"/>
+          <path d="M92 318 C118 292 150 304 180 318 C210 304 242 292 268 318" fill="none" stroke="#e9c25a" stroke-width="3" stroke-linecap="round"/>
+          <g fill="url(#gGold)">
+            <circle cx="62" cy="130" r="3.5"/><circle cx="62" cy="215" r="3.5"/><circle cx="62" cy="300" r="3.5"/>
+            <circle cx="298" cy="130" r="3.5"/><circle cx="298" cy="215" r="3.5"/><circle cx="298" cy="300" r="3.5"/>
+          </g>
+          <circle cx="180" cy="208" r="96" fill="#5e0a11" stroke="url(#gGold)" stroke-width="12"/>
+          <circle cx="180" cy="208" r="75" fill="#3d060c"/>
+          <g id="bulbs"></g>
+          <circle cx="180" cy="208" r="66" fill="url(#gBall)" stroke="#e9c25a" stroke-width="3"/>
+          <text id="ballText" class="ball-text" x="180" y="234">?</text>
+        </g>
+
+        <g id="lever" class="lever" tabindex="0" role="button" aria-label="Pull the lever to call the next number">
+          <line x1="322" y1="215" x2="348" y2="92" stroke="transparent" stroke-width="60" pointer-events="stroke"/>
+          <line x1="322" y1="215" x2="348" y2="92" stroke="#8f5f17" stroke-width="16" stroke-linecap="round"/>
+          <line x1="322" y1="215" x2="348" y2="92" stroke="url(#gGold)" stroke-width="12" stroke-linecap="round"/>
+          <ellipse class="knob" cx="353" cy="66" rx="17" ry="30" transform="rotate(12 353 66)" fill="url(#gKnob)" stroke="#6a0a12" stroke-width="2"/>
+          <ellipse cx="347" cy="54" rx="4" ry="10" transform="rotate(12 347 54)" fill="#fff" opacity=".35"/>
+        </g>
+        <circle cx="322" cy="215" r="30" fill="url(#gGold)" stroke="#8f5f17" stroke-width="3"/>
+        <circle cx="322" cy="215" r="16" fill="#e9c25a" stroke="#8f5f17" stroke-width="2"/>
+        <circle cx="322" cy="215" r="5" fill="#8f5f17"/>
+      </svg>
+    </div>
+
+    <p class="status" id="status">Pull the lever to call the first number</p>
+    <p class="recent-label">Last called</p>
+    <div class="recent" id="recent"></div>
+
+    <div class="controls">
+      <button class="btn primary" id="pullBtn" type="button">Pull lever</button>
+      <button class="btn ghost" id="fxBtn" type="button" aria-pressed="true">Sound on</button>
+      <button class="btn ghost" id="soundBtn" type="button" aria-pressed="true">Voice on</button>
+      <button class="btn ghost" id="newBtn" type="button">New game</button>
+    </div>
+    <p class="note" id="voiceNote" hidden>The spoken number could not play in this view. Check your device volume, or open the full-page version in another browser.</p>
+    <p class="sr" id="announce" aria-live="assertive"></p>
+  </section>
+</main>
+
+<script>
+(function () {
+  var MAX = 99;
+  var MIN_MS = 5000, MAX_MS = 10000;
+  var $ = function (id) { return document.getElementById(id); };
+  var board = $('board'), machine = $('machine'), ballText = $('ballText'), lever = $('lever');
+  var pullBtn = $('pullBtn'), fxBtn = $('fxBtn'), soundBtn = $('soundBtn'), newBtn = $('newBtn');
+  var statusEl = $('status'), recentEl = $('recent'), announceEl = $('announce'), voiceNote = $('voiceNote');
+
+  var called = [], calledSet = {}, busy = false, voiceOn = true, fx = true;
+  var spinTimer = null, armTimer = null, lastCell = null, rumble = null, voice = null;
+  var cells = {};
+  var WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
+
+  function store(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+  function read(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function randInt(n) {
+    try { var a = new Uint32Array(1); crypto.getRandomValues(a); return a[0] % n; }
+    catch (e) { return Math.floor(Math.random() * n); }
+  }
+
+  /* ---------- sound effects (synthesized, no files) ---------- */
+  var AC = window.AudioContext || window.webkitAudioContext;
+  var actx = null, noiseBuf = null;
+
+  function audio() {
+    if (!AC) return null;
+    if (!actx) { try { actx = new AC(); } catch (e) { return null; } }
+    if (actx.state === 'suspended') { try { actx.resume(); } catch (e) {} }
+    return actx;
+  }
+  function noise() {
+    var c = audio();
+    if (!c) return null;
+    if (!noiseBuf) {
+      noiseBuf = c.createBuffer(1, c.sampleRate * 2, c.sampleRate);
+      var d = noiseBuf.getChannelData(0);
+      for (var i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+    return noiseBuf;
+  }
+  function tone(freq, dur, type, vol, when, slideTo) {
+    var c = audio();
+    if (!c || !fx) return;
+    var t = c.currentTime + (when || 0);
+    var o = c.createOscillator(), g = c.createGain();
+    o.type = type || 'sine';
+    o.frequency.setValueAtTime(freq, t);
+    if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol || 0.2, t + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g);
+    g.connect(c.destination);
+    o.start(t);
+    o.stop(t + dur + 0.03);
+  }
+  function burst(dur, vol, hz, q, when) {
+    var c = audio();
+    if (!c || !fx) return;
+    var buf = noise();
+    if (!buf) return;
+    var t = c.currentTime + (when || 0);
+    var s = c.createBufferSource();
+    s.buffer = buf;
+    var f = c.createBiquadFilter();
+    f.type = 'bandpass';
+    f.frequency.value = hz;
+    f.Q.value = q || 1;
+    var g = c.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.005);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    s.connect(f);
+    f.connect(g);
+    g.connect(c.destination);
+    s.start(t);
+    s.stop(t + dur + 0.03);
+  }
+  function tick(freq, vol) { tone(freq, 0.05, 'triangle', vol, 0); }
+
+  function leverSound() {
+    tone(160, 0.3, 'sine', 0.5, 0, 45);
+    burst(0.14, 0.35, 900, 1.2, 0);
+    for (var i = 0; i < 7; i++) tone(1700 + (i % 2) * 350, 0.035, 'square', 0.05, 0.12 + i * 0.05);
+    tone(95, 0.22, 'sine', 0.4, 0.48, 40);
+    burst(0.1, 0.25, 700, 1, 0.48);
+  }
+  function startRumble(total) {
+    var c = audio();
+    if (!c || !fx) return null;
+    var buf = noise();
+    if (!buf) return null;
+    var t = c.currentTime, d = total / 1000;
+    var src = c.createBufferSource();
+    src.buffer = buf;
+    src.loop = true;
+    var f = c.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.setValueAtTime(180, t);
+    f.frequency.linearRampToValueAtTime(900, t + d);
+    var g = c.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.12, t + 0.5);
+    g.gain.linearRampToValueAtTime(0.26, t + d);
+    src.connect(f);
+    f.connect(g);
+    g.connect(c.destination);
+    src.start(t);
+    return {
+      stop: function () {
+        var n = c.currentTime;
+        try {
+          g.gain.cancelScheduledValues(n);
+          g.gain.setValueAtTime(Math.max(g.gain.value, 0.0001), n);
+          g.gain.linearRampToValueAtTime(0.0001, n + 0.12);
+          src.stop(n + 0.2);
+        } catch (e) {}
+      }
+    };
+  }
+  function riser(delayMs, durMs) {
+    var c = audio();
+    if (!c || !fx) return;
+    var t = c.currentTime + delayMs / 1000, d = durMs / 1000;
+    var o = c.createOscillator(), g = c.createGain();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(220, t);
+    o.frequency.exponentialRampToValueAtTime(990, t + d);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.08, t + d);
+    g.gain.linearRampToValueAtTime(0.0001, t + d + 0.06);
+    o.connect(g);
+    g.connect(c.destination);
+    o.start(t);
+    o.stop(t + d + 0.1);
+  }
+  function fanfare() {
+    tone(110, 0.45, 'sine', 0.5, 0, 50);
+    burst(0.6, 0.2, 6500, 0.6, 0);
+    [523.25, 659.25, 783.99, 1046.5].forEach(function (f, i) {
+      tone(f, 1.0, 'triangle', 0.16, 0.04 + i * 0.09);
+      tone(f * 2, 0.6, 'sine', 0.05, 0.04 + i * 0.09);
+    });
+  }
+
+  /* ---------- voice ---------- */
+  function pickVoice() {
+    if (!('speechSynthesis' in window)) return;
+    try {
+      var vs = window.speechSynthesis.getVoices() || [];
+      var order = ['en-IN', 'en-GB', 'en-US', 'en'];
+      for (var i = 0; i < order.length && !voice; i++) {
+        for (var j = 0; j < vs.length; j++) {
+          if (vs[j].lang && vs[j].lang.indexOf(order[i]) === 0) { voice = vs[j]; break; }
+        }
+      }
+    } catch (e) {}
+  }
+  function noVoice() { voiceNote.hidden = false; }
+  function unlockVoice() {
+    if (!voiceOn || !('speechSynthesis' in window)) return;
+    try {
+      var u = new SpeechSynthesisUtterance('.');
+      u.volume = 0;
+      window.speechSynthesis.speak(u);
+    } catch (e) {}
+  }
+  function say(text) {
+    if (!('speechSynthesis' in window)) { noVoice(); return; }
+    try {
+      var ss = window.speechSynthesis, started = false;
+      ss.resume();
+      pickVoice();
+      var u = new SpeechSynthesisUtterance(text);
+      if (voice) { u.voice = voice; u.lang = voice.lang; } else { u.lang = 'en-US'; }
+      u.rate = 0.9;
+      u.volume = 1;
+      u.onstart = function () { started = true; voiceNote.hidden = true; };
+      u.onerror = function (e) { if (e.error !== 'canceled' && e.error !== 'interrupted') noVoice(); };
+      ss.speak(u);
+      setTimeout(function () { if (!started && !ss.speaking) noVoice(); }, 2500);
+    } catch (e) { noVoice(); }
+  }
+  function speakNumber(num) {
+    if (!voiceOn) return;
+    var text = num < 10
+      ? 'Number ' + WORDS[num]
+      : String(num).split('').map(function (ch) { return WORDS[+ch]; }).join(' ') + ', ' + num;
+    say(text);
+  }
+  if ('speechSynthesis' in window) {
+    try { window.speechSynthesis.onvoiceschanged = pickVoice; } catch (e) {}
+    pickVoice();
+  }
+
+  /* ---------- decoration ---------- */
+  (function decorate() {
+    var c = $('confetti'), seed = 7;
+    function rnd() { seed = (seed * 9301 + 49297) % 233280; return seed / 233280; }
+    for (var i = 0; i < 22; i++) {
+      var p = document.createElement('i');
+      p.style.left = (rnd() * 100).toFixed(1) + '%';
+      p.style.top = (rnd() * 100).toFixed(1) + '%';
+      p.style.transform = 'rotate(' + Math.floor(rnd() * 180) + 'deg)';
+      p.style.opacity = (0.3 + rnd() * 0.4).toFixed(2);
+      c.appendChild(p);
+    }
+    var panels = document.querySelectorAll('.panel');
+    for (var j = 0; j < panels.length; j++) {
+      ['tl', 'tr', 'bl', 'br'].forEach(function (pos) {
+        var s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        s.setAttribute('class', 'corner ' + pos);
+        s.setAttribute('viewBox', '0 0 48 48');
+        s.setAttribute('aria-hidden', 'true');
+        s.innerHTML = '<use href="#flourish"/>';
+        panels[j].appendChild(s);
+      });
+    }
+    var bulbs = $('bulbs');
+    for (var b = 0; b < 18; b++) {
+      var a = (b / 18) * Math.PI * 2;
+      var dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      dot.setAttribute('cx', (180 + 82 * Math.cos(a)).toFixed(1));
+      dot.setAttribute('cy', (208 + 82 * Math.sin(a)).toFixed(1));
+      dot.setAttribute('r', '4.2');
+      dot.setAttribute('class', 'bulb');
+      bulbs.appendChild(dot);
+    }
+  })();
+
+  /* ---------- board ---------- */
+  for (var n = 1; n <= MAX; n++) {
+    var d = document.createElement('div');
+    d.className = 'cell';
+    d.setAttribute('role', 'listitem');
+    var s = document.createElement('span');
+    s.textContent = n;
+    d.appendChild(s);
+    board.appendChild(d);
+    cells[n] = d;
+  }
+  var star = document.createElement('div');
+  star.className = 'cell star';
+  star.setAttribute('aria-hidden', 'true');
+  star.innerHTML = '<svg viewBox="0 0 24 24"><polygon points="12,2 14.9,8.6 22,9.3 16.6,14 18.2,21 12,17.3 5.8,21 7.4,14 2,9.3 9.1,8.6"/></svg>';
+  board.appendChild(star);
+
+  function remaining() {
+    var r = [];
+    for (var i = 1; i <= MAX; i++) if (!calledSet[i]) r.push(i);
+    return r;
+  }
+
+  function markCell(num, latest) {
+    var el = cells[num];
+    el.classList.add('called');
+    el.setAttribute('aria-label', num + ', called');
+    if (lastCell) lastCell.classList.remove('latest');
+    if (latest) { el.classList.add('latest'); lastCell = el; }
+  }
+
+  function renderRecent() {
+    recentEl.innerHTML = '';
+    if (!called.length) {
+      var p = document.createElement('p');
+      p.className = 'empty';
+      p.textContent = 'Called numbers appear here, newest first.';
+      recentEl.appendChild(p);
+      return;
+    }
+    called.slice(-10).reverse().forEach(function (num) {
+      var c = document.createElement('span');
+      c.className = 'chip';
+      c.textContent = num;
+      recentEl.appendChild(c);
+    });
+  }
+
+  function renderStatus() {
+    var count = called.length;
+    if (busy) statusEl.textContent = 'Drawing the next number\u2026';
+    else if (!count) statusEl.textContent = 'Pull the lever to call the first number';
+    else if (count >= MAX) statusEl.textContent = 'All 99 numbers called. Housie!';
+    else statusEl.textContent = 'Called ' + count + ' of ' + MAX + ' \u00b7 ' + (MAX - count) + ' left';
+  }
+
+  function renderControls() {
+    var full = called.length >= MAX;
+    pullBtn.disabled = busy || full;
+    pullBtn.textContent = busy ? 'Drawing\u2026' : 'Pull lever';
+    lever.classList.toggle('disabled', busy || full);
+    lever.setAttribute('aria-disabled', (busy || full) ? 'true' : 'false');
+  }
+
+  /* ---------- the draw ---------- */
+  function reveal(num) {
+    called.push(num);
+    calledSet[num] = true;
+    ballText.textContent = num;
+    ballText.classList.remove('pop', 'beat');
+    void ballText.getBoundingClientRect();
+    ballText.classList.add('pop');
+    markCell(num, true);
+    busy = false;
+    renderRecent();
+    renderStatus();
+    renderControls();
+    announceEl.textContent = 'Number ' + num;
+    store('housie-called', JSON.stringify(called));
+  }
+
+  function finish(pick) {
+    machine.classList.remove('spinning', 'slowing');
+    if (rumble) { rumble.stop(); rumble = null; }
+    fanfare();
+    reveal(pick);
+    setTimeout(function () { speakNumber(pick); }, 900);
+  }
+
+  function runSpin(rem, pick, total) {
+    var slow = Math.min(4500, Math.round(total * 0.5));
+    var fastEnd = total - slow;
+    var start = performance.now();
+    var last = 0, slowing = false;
+    riser(fastEnd, slow);
+    (function step() {
+      var el = performance.now() - start;
+      if (el >= total) { finish(pick); return; }
+      var interval, p = 0;
+      if (el < fastEnd) {
+        interval = 80 + randInt(30);
+      } else {
+        p = (el - fastEnd) / slow;
+        interval = 80 + Math.pow(p, 2.4) * 720;
+        if (!slowing) {
+          slowing = true;
+          machine.classList.remove('spinning');
+          machine.classList.add('slowing');
+        }
+      }
+      var show;
+      do { show = rem[randInt(rem.length)]; } while (rem.length > 1 && show === last);
+      last = show;
+      ballText.textContent = show;
+      if (slowing) {
+        ballText.classList.remove('beat');
+        void ballText.getBoundingClientRect();
+        ballText.classList.add('beat');
+        tick(900 + p * 1300, 0.12 + p * 0.1);
+      } else {
+        tick(700 + randInt(200), 0.035);
+      }
+      spinTimer = setTimeout(step, Math.max(20, Math.min(interval, total - el)));
+    })();
+  }
+
+  function pull() {
+    if (busy || called.length >= MAX) return;
+    audio();
+    unlockVoice();
+    var rem = remaining();
+    var pick = rem[randInt(rem.length)];
+    var total = MIN_MS + randInt(MAX_MS - MIN_MS + 1);
+    busy = true;
+    renderControls();
+    renderStatus();
+    lever.classList.add('pulled');
+    leverSound();
+    setTimeout(function () { lever.classList.remove('pulled'); }, 480);
+    machine.classList.add('spinning');
+    rumble = startRumble(total);
+    runSpin(rem, pick, total);
+  }
+
+  function resetGame() {
+    called = [];
+    calledSet = {};
+    lastCell = null;
+    for (var i = 1; i <= MAX; i++) {
+      cells[i].classList.remove('called', 'latest');
+      cells[i].removeAttribute('aria-label');
+    }
+    ballText.textContent = '?';
+    ballText.classList.remove('pop', 'beat');
+    store('housie-called', '[]');
+    renderRecent();
+    renderStatus();
+    renderControls();
+    announceEl.textContent = 'New game started';
+  }
+
+  function disarm() {
+    clearTimeout(armTimer);
+    newBtn.classList.remove('armed');
+    newBtn.textContent = 'New game';
+  }
+
+  /* ---------- events ---------- */
+  lever.addEventListener('click', pull);
+  lever.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pull(); }
+  });
+  pullBtn.addEventListener('click', pull);
+
+  fxBtn.addEventListener('click', function () {
+    fx = !fx;
+    fxBtn.textContent = fx ? 'Sound on' : 'Sound off';
+    fxBtn.setAttribute('aria-pressed', fx ? 'true' : 'false');
+    store('housie-fx', fx ? '1' : '0');
+    if (fx) { audio(); tone(880, 0.15, 'triangle', 0.2, 0); tone(1320, 0.2, 'triangle', 0.15, 0.1); }
+  });
+
+  soundBtn.addEventListener('click', function () {
+    voiceOn = !voiceOn;
+    soundBtn.textContent = voiceOn ? 'Voice on' : 'Voice off';
+    soundBtn.setAttribute('aria-pressed', voiceOn ? 'true' : 'false');
+    store('housie-sound', voiceOn ? '1' : '0');
+    if (voiceOn) {
+      say('Voice on');
+    } else if ('speechSynthesis' in window) {
+      try { window.speechSynthesis.cancel(); } catch (e) {}
+    }
+  });
+
+  newBtn.addEventListener('click', function () {
+    if (busy) return;
+    if (!newBtn.classList.contains('armed')) {
+      newBtn.classList.add('armed');
+      newBtn.textContent = 'Tap again to clear all';
+      armTimer = setTimeout(disarm, 3500);
+      return;
+    }
+    disarm();
+    resetGame();
+  });
+
+  /* ---------- restore ---------- */
+  if (read('housie-sound') === '0') {
+    voiceOn = false;
+    soundBtn.textContent = 'Voice off';
+    soundBtn.setAttribute('aria-pressed', 'false');
+  }
+  if (read('housie-fx') === '0') {
+    fx = false;
+    fxBtn.textContent = 'Sound off';
+    fxBtn.setAttribute('aria-pressed', 'false');
+  }
+  try {
+    var saved = JSON.parse(read('housie-called') || '[]');
+    if (Array.isArray(saved)) {
+      saved.forEach(function (v) {
+        v = parseInt(v, 10);
+        if (v >= 1 && v <= MAX && !calledSet[v]) { called.push(v); calledSet[v] = true; }
+      });
+    }
+  } catch (e) {}
+  called.forEach(function (v, i) { markCell(v, i === called.length - 1); });
+  if (called.length) ballText.textContent = called[called.length - 1];
+  renderRecent();
+  renderStatus();
+  renderControls();
+})();
+</script>
+
+</body>
+</html>
